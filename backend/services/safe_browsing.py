@@ -1,11 +1,13 @@
 import os
 import requests
 import base64
+from functools import lru_cache
 from dotenv import load_dotenv
 
 load_dotenv()
 VT_API_KEY = os.getenv("VIRUSTOTAL_API_KEY")
 
+@lru_cache(maxsize=1024)
 def check_safe_browsing(url: str) -> dict:
     if not VT_API_KEY:
         return {"is_safe": True, "note": "VirusTotal bypassed (No API Key)"}

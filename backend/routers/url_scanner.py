@@ -1,7 +1,6 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
-# Keep your existing database import here! Example:
-# from services.database_check import check_url_in_db 
+from services.safe_browsing import check_safe_browsing
 from services.url_eval import analyze_url_heuristics
 
 router = APIRouter()
@@ -18,14 +17,8 @@ def scan_url(request: URLRequest):
     ai_score = ai_data.get("risk_score", 0)
     
     # 2. Get Database Check
-    # Replace the mock dictionary below with your ACTUAL database function call
-    # Example: db_data = check_url_in_db(target_url)
-    
-    # --- MOCK DB LOGIC (Remove this when you hook up your real database function) ---
-    db_data = {"is_safe": True, "note": "URL not found in malicious database."}
-    if "amtso.org" in target_url:
-        db_data = {"is_safe": False, "threat_type": "MALWARE/PHISHING", "details": "Flagged as dangerous by 12 vendors."}
-    # ---------------------------------------------------------------------------------
+    # 2. Get Database Check using VirusTotal API (graceful fallback if NO API KEY)
+    db_data = check_safe_browsing(target_url)
     
     db_is_safe = db_data.get("is_safe", True)
     

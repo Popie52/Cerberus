@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Shield, Eye, EyeOff, Activity, ShieldAlert, Key, Zap, CheckCircle, AlertTriangle, User, Calendar, Mail, ChevronDown, ChevronUp } from 'lucide-react';
+import zxcvbn from 'zxcvbn';
 
 export default function PasswordEvaluator() {
   const [password, setPassword] = useState('');
@@ -13,6 +14,14 @@ export default function PasswordEvaluator() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
 
+  const hashPasswordSHA1 = async (pw) => {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(pw);
+    const hashBuffer = await crypto.subtle.digest('SHA-1', data);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  };
+
   const handleCheck = async (e) => {
     e.preventDefault();
     if (!password.trim()) return;
@@ -21,26 +30,76 @@ export default function PasswordEvaluator() {
     setResult(null);
 
     try {
-      const response = await fetch('http://localhost:8000/api/password/check', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ 
-          password: password,
-          name: name.trim() || undefined,
-          username: username.trim() || undefined,
-          dob: dob.trim() || undefined,
-          email: email.trim() || undefined
-        }),
-      });
+      // 1. Zxcvbn Local Evaluation
+      const userContext = [name, username, dob, email].filter(Boolean).map(val => val.trim());
+      const zxcvbnResult = zxcvbn(password, userContext);
       
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
+      const usesPersonalInfo = userContext.some(info => info.length >= 3 && password.toLowerCase().includes(info.toLowerCase()));
       
+      let aiScore = zxcvbnResult.score;
+      let feedback = [];
+      if (zxcvbnResult.feedback.warning) feedback.push(zxcvbnResult.feedback.warning);
+      feedback = feedback.concat(zxcvbnResult.feedback.suggestions);
+
+      if (aiScore < 4 && feedback.length === 0) feedback.push("Add more random words, numbers, or symbols to improve strength.");
+      if (aiScore === 4 && feedback.length === 0) feedback.push("This password is highly secure and unpredictable!");
+
+      // 2. Hash Password Locally & Split
+      const sha1Hash = await hashPasswordSHA1(password);
+      const prefix = sha1Hash.substring(0, 5);
+      const suffix = sha1Hash.substring(5);
+
+      // 3. Send ONLY API Prefix to Backend Proxy
+      const response = await fetch(`http://localhost:8000/api/password/breach-check/${prefix}`);
+      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+      
+      // Backend returns a list of matching hashes from HIBP: { suffixes: [{hash_suffix, count}, ...] }
       const data = await response.json();
-      setResult(data);
+      
+      // 4. Local Check for Breach
+      let breachCount = 0;
+      let breached = false;
+      
+      const match = data.suffixes.find(s => s.hash_suffix === suffix);
+      if (match) {
+         breached = true;
+         breachCount = match.count;
+      }
+
+      // 5. Final Verdict calculation
+      let finalVerdict = false;
+      let userMessage = "";
+      
+      if (breached) {
+        finalVerdict = false;
+        userMessage = "🚨 DANGER: This password has been found in known data breaches. Change it immediately!";
+      } else if (aiScore < 4) {
+        finalVerdict = false;
+        if (usesPersonalInfo) {
+            userMessage = `⚠️ WARNING: Security Score ${aiScore}/4. This password contains your personal information, making it extremely easy to hack.`;
+        } else {
+            userMessage = `⚠️ WARNING: Security Score ${aiScore}/4. This password is too predictable or common. Please use a stronger phrase.`;
+        }
+      } else {
+        finalVerdict = true;
+        userMessage = "✅ SAFE: This is a strong, highly secure password that has never been breached.";
+      }
+
+      setResult({
+        final_verdict: finalVerdict,
+        user_message: userMessage,
+        strength_analysis: {
+           score: aiScore,
+           max_score: 4,
+           feedback: feedback,
+           estimated_guesses_to_crack: zxcvbnResult.guesses
+        },
+        breach_check: {
+           breached: breached,
+           breach_count: breachCount
+        }
+      });
+
     } catch (error) {
       console.error("Failed to check password:", error);
       // Fallback for UI testing if backend is unreachable

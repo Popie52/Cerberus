@@ -169,7 +169,7 @@ export default function UrlScanner() {
                       {Object.entries(result.ai_analysis.features_analyzed).map(([key, val]) => (
                         <tr key={key} className="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
                           <td className="px-3 py-2 whitespace-nowrap text-gray-700 dark:text-slate-300 font-medium font-mono text-xs">{key}</td>
-                          <td className="px-3 py-2 whitespace-nowrap text-right text-gray-900 dark:text-white font-bold">{val}</td>
+                          <td className="px-3 py-2 whitespace-nowrap text-right text-gray-900 dark:text-white font-bold">{Array.isArray(val) ? val.join(', ') : val}</td>
                         </tr>
                       ))}
                     </tbody>
