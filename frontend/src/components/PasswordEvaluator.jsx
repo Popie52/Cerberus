@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Shield, Eye, EyeOff, Activity, ShieldAlert, Key, Zap, CheckCircle, AlertTriangle, User, Calendar, Mail, ChevronDown, ChevronUp } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Shield, Eye, EyeOff, Activity, ShieldAlert, Key, Zap, CheckCircle, AlertTriangle, User, Calendar, Mail, ChevronDown, ChevronUp, Fingerprint, Network, Hash, Layers } from 'lucide-react';
 import zxcvbn from 'zxcvbn';
 
 export default function PasswordEvaluator() {
@@ -13,6 +13,13 @@ export default function PasswordEvaluator() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
+  
+  // New Live Metrics State
+  const [liveMetrics, setLiveMetrics] = useState({
+    entropy: 0,
+    patterns: [],
+    diversity: 0
+  });
 
   const hashPasswordSHA1 = async (pw) => {
     const encoder = new TextEncoder();
@@ -22,51 +29,37 @@ export default function PasswordEvaluator() {
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   };
 
-  const handleCheck = async (e) => {
-    e.preventDefault();
-    if (!password.trim()) return;
-
+  // The debounced side of the analysis (Network Heavy)
+  const executeBreachCheck = async (pwd, zResult, uContext) => {
     setLoading(true);
-    setResult(null);
-
     try {
-      // 1. Zxcvbn Local Evaluation
-      const userContext = [name, username, dob, email].filter(Boolean).map(val => val.trim());
-      const zxcvbnResult = zxcvbn(password, userContext);
+      const usesPersonalInfo = uContext.some(info => info.length >= 3 && pwd.toLowerCase().includes(info.toLowerCase()));
       
-      const usesPersonalInfo = userContext.some(info => info.length >= 3 && password.toLowerCase().includes(info.toLowerCase()));
-      
-      let aiScore = zxcvbnResult.score;
+      let aiScore = zResult.score;
       let feedback = [];
-      if (zxcvbnResult.feedback.warning) feedback.push(zxcvbnResult.feedback.warning);
-      feedback = feedback.concat(zxcvbnResult.feedback.suggestions);
+      if (zResult.feedback.warning) feedback.push(zResult.feedback.warning);
+      feedback = feedback.concat(zResult.feedback.suggestions);
 
       if (aiScore < 4 && feedback.length === 0) feedback.push("Add more random words, numbers, or symbols to improve strength.");
       if (aiScore === 4 && feedback.length === 0) feedback.push("This password is highly secure and unpredictable!");
 
-      // 2. Hash Password Locally & Split
-      const sha1Hash = await hashPasswordSHA1(password);
+      const sha1Hash = await hashPasswordSHA1(pwd);
       const prefix = sha1Hash.substring(0, 5);
       const suffix = sha1Hash.substring(5);
 
-      // 3. Send ONLY API Prefix to Backend Proxy
       const response = await fetch(`http://localhost:8000/api/password/breach-check/${prefix}`);
       if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
       
-      // Backend returns a list of matching hashes from HIBP: { suffixes: [{hash_suffix, count}, ...] }
       const data = await response.json();
       
-      // 4. Local Check for Breach
       let breachCount = 0;
       let breached = false;
-      
       const match = data.suffixes.find(s => s.hash_suffix === suffix);
       if (match) {
          breached = true;
          breachCount = match.count;
       }
 
-      // 5. Final Verdict calculation
       let finalVerdict = false;
       let userMessage = "";
       
@@ -92,17 +85,15 @@ export default function PasswordEvaluator() {
            score: aiScore,
            max_score: 4,
            feedback: feedback,
-           estimated_guesses_to_crack: zxcvbnResult.guesses
+           estimated_guesses_to_crack: zResult.guesses
         },
         breach_check: {
            breached: breached,
            breach_count: breachCount
         }
       });
-
     } catch (error) {
       console.error("Failed to check password:", error);
-      // Fallback for UI testing if backend is unreachable
       setResult({
           final_verdict: false,
           user_message: "⚠️ Error contacting the Cerberus API.",
@@ -113,6 +104,39 @@ export default function PasswordEvaluator() {
       setLoading(false);
     }
   };
+
+  // Live Typing Effect
+  useEffect(() => {
+    if (!password) {
+        setResult(null);
+        setLiveMetrics({ entropy: 0, patterns: [], diversity: 0 });
+        return;
+    }
+
+    // 1. Sync Computations (Instant)
+    let divScore = 0;
+    if (/[a-z]/.test(password)) divScore++;
+    if (/[A-Z]/.test(password)) divScore++;
+    if (/[0-9]/.test(password)) divScore++;
+    if (/[^a-zA-Z0-9]/.test(password)) divScore++;
+
+    const userContext = [name, username, dob, email].filter(Boolean).map(val => val.trim());
+    const zxcvbnResult = zxcvbn(password, userContext);
+    
+    // Extract unique patterns like 'dictionary', 'spatial', 'repeat'
+    const patterns = Array.from(new Set(zxcvbnResult.sequence.map(item => item.pattern)));
+    const entropy = Math.round(Math.log2(zxcvbnResult.guesses || 1));
+
+    setLiveMetrics({ entropy, patterns, diversity: divScore });
+
+    // 2. Debounced Fetch (Wait 500ms before hitting API)
+    setLoading(true);
+    const timer = setTimeout(() => {
+        executeBreachCheck(password, zxcvbnResult, userContext);
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [password, name, username, dob, email]);
 
   const renderStrengthMeter = (score, maxScore) => {
     const segments = [];
@@ -139,14 +163,14 @@ export default function PasswordEvaluator() {
           <Key size={24} />
         </div>
         <div>
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white transition-colors duration-300">Password Strength Evaluator</h2>
-          <p className="text-sm text-gray-500 dark:text-slate-400 font-medium transition-colors duration-300">Test complexity and check historic data breaches</p>
+          <h2 className="text-xl font-bold text-gray-900 dark:text-white transition-colors duration-300">Live Strength Evaluator</h2>
+          <p className="text-sm text-gray-500 dark:text-slate-400 font-medium transition-colors duration-300">Instant AI analysis as you type</p>
         </div>
       </div>
 
       {/* Input Section */}
       <div className="p-6 border-b border-gray-100 dark:border-slate-800 transition-colors duration-300">
-        <form onSubmit={handleCheck} className="flex flex-col space-y-4">
+        <form className="flex flex-col space-y-4">
           <div>
             <label htmlFor="password-input" className="sr-only">Password</label>
             <div className="relative group">
@@ -157,10 +181,10 @@ export default function PasswordEvaluator() {
                 type={showPassword ? "text" : "password"}
                 id="password-input"
                 className="block w-full pl-10 pr-10 py-3 border border-gray-300 dark:border-slate-700 rounded-md leading-5 bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 dark:focus:ring-cyan-500 focus:border-cyan-500 dark:focus:border-cyan-500 sm:text-sm font-mono tracking-wider transition-colors shadow-sm dark:shadow-slate-900/20"
-                placeholder="Enter password"
+                placeholder="Start typing a password..."
                 value={password}
+                autoComplete="off"
                 onChange={(e) => setPassword(e.target.value)}
-                disabled={loading}
               />
               <button
                 type="button"
@@ -172,8 +196,42 @@ export default function PasswordEvaluator() {
             </div>
           </div>
 
+          {/* Dynamic Live Signal Monitor */}
+          {password && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4 animate-in fade-in duration-300">
+              <div className="bg-slate-50 dark:bg-slate-800/80 border border-gray-200 dark:border-slate-700 rounded p-2.5 flex flex-col items-center justify-center text-center">
+                <Fingerprint className="h-4 w-4 text-purple-500 mb-1" />
+                <span className="text-[10px] uppercase font-bold text-gray-500 dark:text-slate-400 tracking-wider">Entropy</span>
+                <span className="text-sm font-black text-gray-900 dark:text-white font-mono">{liveMetrics.entropy} bits</span>
+              </div>
+              <div className="bg-slate-50 dark:bg-slate-800/80 border border-gray-200 dark:border-slate-700 rounded p-2.5 flex flex-col items-center justify-center text-center">
+                <Layers className="h-4 w-4 text-blue-500 mb-1" />
+                <span className="text-[10px] uppercase font-bold text-gray-500 dark:text-slate-400 tracking-wider">Diversity</span>
+                <span className="text-sm font-black text-gray-900 dark:text-white font-mono">{liveMetrics.diversity}/4</span>
+              </div>
+              <div className="bg-slate-50 dark:bg-slate-800/80 border border-gray-200 dark:border-slate-700 rounded p-2.5 flex flex-col items-center justify-center text-center">
+                 <Network className="h-4 w-4 text-emerald-500 mb-1" />
+                 <span className="text-[10px] uppercase font-bold text-gray-500 dark:text-slate-400 tracking-wider">Pattern Flags</span>
+                 <span className="text-xs font-bold text-gray-900 dark:text-white uppercase mt-0.5 truncate w-full px-1" title={liveMetrics.patterns.join(', ')}>
+                     {liveMetrics.patterns.length > 0 ? liveMetrics.patterns[0] : 'None'}
+                 </span>
+              </div>
+              <div className="bg-slate-50 dark:bg-slate-800/80 border border-gray-200 dark:border-slate-700 rounded p-2.5 flex flex-col items-center justify-center text-center">
+                 {loading ? (
+                    <Activity className="h-4 w-4 text-cyan-500 mb-1 animate-spin" />
+                 ) : (
+                    <Hash className={`h-4 w-4 mb-1 ${result?.breach_check?.breached ? 'text-rose-500' : 'text-gray-500'}`} />
+                 )}
+                 <span className="text-[10px] uppercase font-bold text-gray-500 dark:text-slate-400 tracking-wider">Breaches</span>
+                 <span className={`text-sm font-black font-mono ${result?.breach_check?.breached ? 'text-rose-600' : 'text-gray-900 dark:text-white'}`}>
+                    {loading ? '...' : result?.breach_check?.breach_count?.toLocaleString() || 0}
+                 </span>
+              </div>
+            </div>
+          )}
+
           {/* Advanced Context Section */}
-          <div className="border border-gray-200 dark:border-slate-700 rounded-md overflow-hidden transition-colors">
+          <div className="border border-gray-200 dark:border-slate-700 rounded-md overflow-hidden transition-colors mt-2">
             <button
               type="button"
               onClick={() => setShowAdvanced(!showAdvanced)}
@@ -203,8 +261,8 @@ export default function PasswordEvaluator() {
                       className="block w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 sm:text-sm shadow-sm"
                       placeholder="John Doe"
                       value={name}
+                      autoComplete="off"
                       onChange={(e) => setName(e.target.value)}
-                      disabled={loading}
                     />
                   </div>
                 </div>
@@ -219,8 +277,8 @@ export default function PasswordEvaluator() {
                       className="block w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 sm:text-sm shadow-sm"
                       placeholder="johndoe88"
                       value={username}
+                      autoComplete="off"
                       onChange={(e) => setUsername(e.target.value)}
-                      disabled={loading}
                     />
                   </div>
                 </div>
@@ -235,8 +293,8 @@ export default function PasswordEvaluator() {
                       className="block w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 sm:text-sm shadow-sm"
                       placeholder="YYYY-MM-DD or 1990"
                       value={dob}
+                      autoComplete="off"
                       onChange={(e) => setDob(e.target.value)}
-                      disabled={loading}
                     />
                   </div>
                 </div>
@@ -251,8 +309,8 @@ export default function PasswordEvaluator() {
                       className="block w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 sm:text-sm shadow-sm"
                       placeholder="john@example.com"
                       value={email}
+                      autoComplete="off"
                       onChange={(e) => setEmail(e.target.value)}
-                      disabled={loading}
                     />
                   </div>
                 </div>
@@ -263,31 +321,19 @@ export default function PasswordEvaluator() {
               </div>
             )}
           </div>
-          <button
-            type="submit"
-            disabled={loading || !password.trim()}
-            className="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-md shadow-cyan-500/20 dark:shadow-cyan-900/20 text-sm font-bold text-white bg-cyan-600 hover:bg-cyan-700 dark:bg-cyan-600 dark:hover:bg-cyan-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-500 dark:focus:ring-offset-slate-900 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-          >
-            {loading ? (
-              <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-              </svg>
-            ) : "Check Password"}
-          </button>
         </form>
       </div>
 
       {/* Results Section */}
       <div className="p-6 bg-gray-50 dark:bg-slate-950/50 flex-grow transition-colors duration-300">
-        {!result && !loading && (
+        {!result && !loading && !password && (
           <div className="h-full flex flex-col items-center justify-center text-gray-400 dark:text-slate-600 space-y-3 py-10 transition-colors">
             <Activity className="h-12 w-12 opacity-20" />
             <p className="text-sm font-medium">Awaiting password input for analysis...</p>
           </div>
         )}
 
-        {result && !loading && (
+        {result && password && (
           <div className="space-y-6 animate-in slide-in-from-bottom-2 fade-in duration-500">
             {/* Final Verdict Banner */}
             <div className={`w-full p-4 rounded-lg flex items-start space-x-3 shadow-md border transition-colors ${
