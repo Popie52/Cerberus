@@ -1,5 +1,36 @@
 import React, { useState } from 'react';
-import { Search, ShieldAlert, ShieldCheck, Activity, Database, AlertTriangle, CheckCircle, DatabaseZap, BrainCircuit, Cpu } from 'lucide-react';
+import { Search, ShieldAlert, ShieldCheck, Activity, DatabaseZap, BrainCircuit, Cpu, Globe } from 'lucide-react';
+
+/* ─── Risk Score Gauge ─── */
+function RiskGauge({ score }) {
+  const color = score >= 75 ? '#ef4444' : score >= 40 ? '#f59e0b' : '#22c55e';
+  const label = score >= 75 ? 'High Risk' : score >= 40 ? 'Medium Risk' : 'Low Risk';
+  const bgClass = score >= 75 ? 'bg-red-500/10' : score >= 40 ? 'bg-amber-500/10' : 'bg-emerald-500/10';
+  const borderClass = score >= 75 ? 'border-red-500/20' : score >= 40 ? 'border-amber-500/20' : 'border-emerald-500/20';
+  const textClass = score >= 75 ? 'text-red-400' : score >= 40 ? 'text-amber-400' : 'text-emerald-400';
+
+  return (
+    <div className={`flex items-center justify-between rounded-xl ${bgClass} border ${borderClass} px-4 py-3`}>
+      <div>
+        <p className="text-[10px] uppercase tracking-widest font-semibold text-white/30 mb-0.5">AI Risk Score</p>
+        <p className={`text-2xl font-semibold font-mono tracking-tight ${textClass}`}>{score}<span className="text-sm text-white/25 ml-0.5">%</span></p>
+      </div>
+      <div className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${borderClass} ${bgClass} ${textClass}`}>{label}</div>
+    </div>
+  );
+}
+
+/* ─── Feature Chip ─── */
+function FeatureChip({ label, value, highlight }) {
+  return (
+    <div className={`flex items-center justify-between rounded-lg border px-3 py-2 gap-3 text-left ${
+      highlight ? 'bg-red-500/8 border-red-500/20' : 'bg-white/[0.03] border-white/[0.06]'
+    }`}>
+      <span className="text-[10px] uppercase tracking-widest font-medium text-white/35 truncate flex-1">{label}</span>
+      <span className={`text-[12px] font-semibold font-mono flex-shrink-0 ${highlight ? 'text-red-400' : 'text-white/70'}`}>{value}</span>
+    </div>
+  );
+}
 
 export default function UrlScanner() {
   const [url, setUrl] = useState('');
@@ -9,227 +40,198 @@ export default function UrlScanner() {
   const handleScan = async (e) => {
     e.preventDefault();
     if (!url.trim()) return;
-
     setLoading(true);
     setResult(null);
 
     try {
       const response = await fetch('https://cerberus-v5b5.onrender.com/api/url/scan', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ url: url }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
       });
-      
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      
-      const data = await response.json();
-      setResult(data);
-    } catch (error) {
-      console.error("Failed to scan URL:", error);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      setResult(await response.json());
+    } catch (err) {
+      console.error(err);
       setResult({
-          url: url,
-          final_verdict: false,
-          user_message: "⚠️ Error contacting the Cerberus Intelligence API.",
-          database_check: { is_safe: false, note: "API Connection Failed." },
-          ai_analysis: { 
-            risk_score: 100, 
-            risk_level: "High", 
-            features_analyzed: {
-                "length": url.length,
-                "status": "Incomplete Scan"
-            } 
-          }
+        url,
+        final_verdict: false,
+        user_message: 'Failed to reach intelligence API. Check network or API status.',
+        database_check: { is_safe: false, note: 'Connection failed.' },
+        ai_analysis: { risk_score: 100, risk_level: 'High', features_analyzed: { length: url.length } }
       });
     } finally {
       setLoading(false);
     }
   };
 
-  const renderRiskBar = (score) => {
-    let colorClass = "bg-emerald-500 shadow-emerald-500/50";
-    if (score >= 40 && score <= 74) colorClass = "bg-amber-500 shadow-amber-500/50";
-    if (score >= 75) colorClass = "bg-rose-500 shadow-rose-500/50";
-
-    return (
-      <div className="w-full bg-gray-200 dark:bg-slate-700 rounded-full h-3 mb-2 overflow-hidden shadow-inner">
-        <div className={`${colorClass} h-3 rounded-full transition-all duration-1000 ease-out shadow-lg`} style={{ width: `${score}%` }}></div>
-      </div>
-    );
-  };
-
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-900 transition-colors duration-300">
-      {/* Header */}
-      <div className="bg-slate-50 dark:bg-slate-800 border-b border-gray-100 dark:border-slate-700 p-6 flex items-center justify-between transition-colors duration-300">
-        <div className="flex items-center space-x-3">
-            <div className="p-2 bg-cyan-100 dark:bg-cyan-900/40 text-cyan-700 dark:text-cyan-400 rounded-lg">
-                <Search size={24} />
-            </div>
-            <div>
-                <h2 className="text-xl font-bold text-gray-900 dark:text-white transition-colors duration-300">URL Threat Intelligence</h2>
-                <p className="text-sm text-gray-500 dark:text-slate-400 font-medium transition-colors duration-300">Powered by Custom Trained RandomForest Model</p>
-            </div>
+    <div className="flex flex-col h-full">
+
+      {/* ─── Panel Header ─── */}
+      <div className="px-6 pt-6 pb-4 border-b border-white/[0.06]">
+        <div className="flex items-center gap-3 mb-1">
+          <div className="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-500/20 flex items-center justify-center">
+            <Globe size={13} className="text-indigo-400" />
+          </div>
+          <h2 className="text-[15px] font-semibold text-white tracking-tight">URL Threat Scanner</h2>
         </div>
-        <div className="hidden md:flex items-center space-x-2 bg-slate-200 dark:bg-slate-700 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tighter text-slate-600 dark:text-slate-400">
-            <Cpu size={12} className="animate-pulse" />
-            <span>Neural Engine Active</span>
-        </div>
+        <p className="text-[12px] text-white/30 ml-10">VirusTotal + RandomForest ML · 16 lexical features</p>
       </div>
 
-      {/* Input Section */}
-      <div className="p-6 border-b border-gray-100 dark:border-slate-800 transition-colors duration-300">
-        <form onSubmit={handleScan} className="flex flex-col space-y-4">
-          <div>
-            <div className="relative group">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <ShieldAlert className="h-5 w-5 text-gray-400 dark:text-slate-500 group-focus-within:text-cyan-500 dark:group-focus-within:text-cyan-400 transition-colors" />
-              </div>
-              <input
-                type="text"
-                id="url-input"
-                className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-slate-700 rounded-md leading-5 bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 dark:focus:ring-cyan-500 focus:border-cyan-500 dark:focus:border-cyan-500 sm:text-sm transition-colors shadow-sm dark:shadow-slate-900/20"
-                placeholder="https://example.com/login-verify-account"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                disabled={loading}
-              />
-            </div>
+      {/* ─── Input ─── */}
+      <div className="px-6 py-5 border-b border-white/[0.06]">
+        <form onSubmit={handleScan} className="flex gap-3">
+          <div className="relative flex-1">
+            <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/25 pointer-events-none" />
+            <input
+              type="text"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              disabled={loading}
+              spellCheck="false"
+              placeholder="https://example.com/path"
+              className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-[13px] text-white placeholder-white/20 font-medium focus:outline-none focus:border-indigo-500/50 focus:bg-white/[0.06] transition-all"
+            />
           </div>
           <button
             type="submit"
             disabled={loading || !url.trim()}
-            className="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-md shadow-cyan-500/20 dark:shadow-cyan-900/20 text-sm font-bold text-white bg-cyan-600 hover:bg-cyan-700 dark:bg-cyan-600 dark:hover:bg-cyan-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-500 dark:focus:ring-offset-slate-900 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+            className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-[13px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-2 flex-shrink-0"
           >
-            {loading ? (
-              <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-              </svg>
-            ) : "RUN MULTI-LAYER ANALYTICS"}
+            {loading ? <Activity size={14} className="animate-spin" /> : <Search size={14} />}
+            {loading ? 'Scanning' : 'Scan'}
           </button>
         </form>
       </div>
 
-      {/* Results Section */}
-      <div className="p-6 bg-gray-50 dark:bg-slate-950/50 flex-grow transition-colors duration-300 overflow-y-auto">
+      {/* ─── Results ─── */}
+      <div className="flex-grow overflow-y-auto px-6 py-5">
+        {/* Idle state */}
         {!result && !loading && (
-          <div className="h-full flex flex-col items-center justify-center text-gray-400 dark:text-slate-600 space-y-3 py-10 transition-colors">
-            <Activity className="h-12 w-12 opacity-20" />
-            <p className="text-sm font-medium">Internal Brain Warm; Awaiting target URL...</p>
+          <div className="h-full flex flex-col items-center justify-center gap-3 text-center py-16">
+            <div className="w-12 h-12 rounded-2xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-center">
+              <Globe size={20} className="text-white/15" />
+            </div>
+            <div>
+              <p className="text-[13px] font-medium text-white/25">No URL analyzed yet</p>
+              <p className="text-[12px] text-white/15 mt-1">Paste a URL above to run multi-layer analysis</p>
+            </div>
           </div>
         )}
 
-        {result && !loading && (
-          <div className="max-w-4xl mx-auto space-y-6 animate-in slide-in-from-bottom-2 fade-in duration-500">
-            {/* Final Verdict Banner */}
-            <div className={`w-full p-6 rounded-xl flex items-start space-x-4 shadow-xl border-l-[6px] transition-colors ${
-              result.final_verdict 
-                ? 'bg-white dark:bg-slate-800 border-emerald-500 dark:border-emerald-600 text-slate-800 dark:text-slate-100 shadow-emerald-500/5' 
-                : 'bg-white dark:bg-slate-800 border-rose-500 dark:border-rose-600 text-slate-800 dark:text-slate-100 shadow-rose-500/5'
+        {/* Results */}
+        {result && (
+          <div className="space-y-4 fade-up">
+
+            {/* Verdict banner */}
+            <div className={`rounded-xl border p-4 flex items-start gap-4 ${
+              result.final_verdict
+                ? 'bg-emerald-500/[0.06] border-emerald-500/20'
+                : 'bg-red-500/[0.06] border-red-500/20'
             }`}>
-              <div className="mt-1 flex-shrink-0">
-                {result.final_verdict ? <ShieldCheck className="h-8 w-8 text-emerald-500" /> : <ShieldAlert className="h-8 w-8 text-rose-500" />}
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 ${
+                result.final_verdict ? 'bg-emerald-500/15' : 'bg-red-500/15'
+              }`}>
+                {result.final_verdict
+                  ? <ShieldCheck size={16} className="text-emerald-400" />
+                  : <ShieldAlert size={16} className="text-red-400" />
+                }
               </div>
-              <div>
-                <h3 className="text-lg font-black uppercase tracking-tight italic">
-                  Systems Verdict: {result.final_verdict ? "CLEARED" : "BLOCK ADVISED"}
-                </h3>
-                <p className="mt-1 text-sm font-medium leading-relaxed opacity-80">
-                  {result.user_message}
-                </p>
-                <div className="mt-4 flex items-center space-x-4 text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                    <span className="flex items-center space-x-1"><Database size={12}/> <span>Static DB: {result.database_check.is_safe ? "CLEAN" : "FLAGGED"}</span></span>
-                    <span className="flex items-center space-x-1"><BrainCircuit size={12}/> <span>AI Core: {result.ai_analysis.risk_level} RISK</span></span>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <p className={`text-[13px] font-semibold ${result.final_verdict ? 'text-emerald-300' : 'text-red-300'}`}>
+                    {result.final_verdict ? 'URL Appears Safe' : 'Threat Detected'}
+                  </p>
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                    result.final_verdict
+                      ? 'bg-emerald-500/15 border-emerald-500/25 text-emerald-400'
+                      : 'bg-red-500/15 border-red-500/25 text-red-400'
+                  }`}>
+                    {result.final_verdict ? 'CLEAR' : 'BLOCKED'}
+                  </span>
+                </div>
+                <p className="text-[12px] text-white/45 leading-relaxed">{result.user_message}</p>
+              </div>
+            </div>
+
+            {/* AI Risk Score */}
+            <RiskGauge score={result.ai_analysis.risk_score} />
+
+            {/* Bento row: AI + DB */}
+            <div className="grid grid-cols-2 gap-3">
+              {/* AI Analysis */}
+              <div className="rounded-xl bg-white/[0.02] border border-white/[0.06] p-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <BrainCircuit size={13} className="text-indigo-400" />
+                  <span className="text-[11px] font-semibold text-white/40 uppercase tracking-wider">Neural Layer</span>
+                </div>
+                <p className="text-[10px] text-white/25 mb-3 leading-relaxed">150 decision trees · Kaggle phishing dataset</p>
+                {/* Progress bar */}
+                <div className="relative overflow-hidden rounded-full bg-white/[0.06] h-1">
+                  <div
+                    className="absolute inset-y-0 left-0 rounded-full transition-all duration-700"
+                    style={{
+                      width: `${result.ai_analysis.risk_score}%`,
+                      background: result.ai_analysis.risk_score >= 75 ? '#ef4444' : result.ai_analysis.risk_score >= 40 ? '#f59e0b' : '#22c55e',
+                      boxShadow: `0 0 8px ${result.ai_analysis.risk_score >= 75 ? '#ef444460' : result.ai_analysis.risk_score >= 40 ? '#f59e0b60' : '#22c55e60'}`
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* DB check */}
+              <div className="rounded-xl bg-white/[0.02] border border-white/[0.06] p-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <DatabaseZap size={13} className="text-fuchsia-400" />
+                  <span className="text-[11px] font-semibold text-white/40 uppercase tracking-wider">DB Ledger</span>
+                </div>
+                <div className="flex items-end gap-3">
+                  <div>
+                    <p className="text-[10px] text-white/25 mb-1">Malicious</p>
+                    <p className={`text-2xl font-semibold font-mono ${result.database_check.is_safe ? 'text-emerald-400' : 'text-red-400'}`}>
+                      {result.database_check.stats?.malicious ?? 0}
+                    </p>
+                  </div>
+                  <div className="pb-0.5">
+                    <p className={`text-[11px] font-medium ${result.database_check.is_safe ? 'text-white/30' : 'text-red-400/60'}`}>
+                      / {result.database_check.stats
+                          ? (result.database_check.stats.harmless + result.database_check.stats.malicious + result.database_check.stats.suspicious)
+                          : 94} engines
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* AI Analysis Section */}
-                <div className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-lg transition-all hover:shadow-cyan-500/5">
-                    <div className="px-4 py-4 border-b border-gray-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between transition-colors">
-                        <div className="flex items-center space-x-2">
-                        <BrainCircuit className="h-5 w-5 text-cyan-500" />
-                        <h4 className="text-xs font-black uppercase tracking-widest text-slate-600 dark:text-slate-300">Zero-Day AI Prediction</h4>
-                        </div>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
-                        result.ai_analysis.risk_level === 'Safe' ? 'bg-emerald-500/10 text-emerald-500' : 
-                        result.ai_analysis.risk_level === 'High' ? 'bg-rose-500/10 text-rose-500' : 
-                        'bg-amber-500/10 text-amber-500'
-                        }`}>
-                        {result.ai_analysis.risk_level}
-                        </span>
-                    </div>
-                    <div className="p-5">
-                        <div className="flex justify-between items-center mb-2">
-                            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Neural Convergence Score</span>
-                            <span className="text-xl font-black text-slate-900 dark:text-white tracking-tighter">{result.ai_analysis.risk_score}%</span>
-                        </div>
-                        {renderRiskBar(result.ai_analysis.risk_score)}
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-2 italic leading-tight uppercase font-medium">
-                            Model analyzed 15 lexical features from the Kaggle Phishing Dataset to generate this probability.
-                        </p>
-                        <div className="mt-6 flex flex-wrap gap-2">
-                            {Object.entries(result.ai_analysis.features_analyzed).map(([key, val]) => (
-                                <div key={key} className="bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-750 flex flex-col">
-                                    <span className="text-[9px] font-black text-slate-400 uppercase">{key === 'phish_hints' ? 'Keyword Hints' : key}</span>
-                                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                                        {key === 'phish_hints' && val > 0 ? (
-                                            <span className="text-rose-500 flex items-center gap-1">
-                                                {val} <AlertTriangle size={10} />
-                                            </span>
-                                        ) : val}
-                                    </span>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
+            {/* Feature breakdown */}
+            {result.ai_analysis.features_analyzed && Object.keys(result.ai_analysis.features_analyzed).length > 0 && (
+              <div className="rounded-xl bg-white/[0.02] border border-white/[0.06] p-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <Cpu size={13} className="text-white/30" />
+                  <span className="text-[11px] font-semibold text-white/40 uppercase tracking-wider">Feature Breakdown</span>
                 </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {Object.entries(result.ai_analysis.features_analyzed).map(([key, val]) => (
+                    <FeatureChip
+                      key={key}
+                      label={key === 'phish_hints' ? 'Phish Keywords' : key}
+                      value={val}
+                      highlight={key === 'phish_hints' && val > 0}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
 
-                {/* Database Check Section */}
-                <div className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-lg transition-all hover:shadow-cyan-500/5 flex flex-col">
-                    <div className="px-4 py-4 border-b border-gray-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between transition-colors">
-                        <div className="flex items-center space-x-2">
-                        <DatabaseZap className="h-5 w-5 text-indigo-500" />
-                        <h4 className="text-xs font-black uppercase tracking-widest text-slate-600 dark:text-slate-300">Global Threat Database</h4>
-                        </div>
-                        <div className={`h-2.5 w-2.5 rounded-full ${result.database_check.is_safe ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]' : 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.5)]'}`}></div>
-                    </div>
-                    <div className="p-5 flex-grow space-y-4">
-                        <div className="grid grid-cols-2 gap-3">
-                            <div className="bg-slate-50 dark:bg-slate-800 p-3 rounded-lg border border-slate-100 dark:border-slate-700">
-                                <span className="text-[9px] font-black text-slate-400 uppercase block">Security Vendors</span>
-                                <span className="text-lg font-black text-slate-800 dark:text-white">
-                                    {result.database_check.stats ? 
-                                        (result.database_check.stats.harmless + result.database_check.stats.malicious + result.database_check.stats.suspicious) 
-                                        : '94'}
-                                </span>
-                            </div>
-                            <div className="bg-slate-50 dark:bg-slate-800 p-3 rounded-lg border border-slate-100 dark:border-slate-700">
-                                <span className="text-[9px] font-black text-slate-400 uppercase block">Malicious Flags</span>
-                                <span className={`text-lg font-black ${result.database_check.is_safe ? 'text-emerald-500' : 'text-rose-500'}`}>
-                                    {result.database_check.stats ? result.database_check.stats.malicious : 0}
-                                </span>
-                            </div>
-                        </div>
-                        
-                        <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-lg border border-slate-100 dark:border-slate-800 transition-colors">
-                            <p className="text-xs text-gray-700 dark:text-slate-300 leading-relaxed font-medium">
-                                <span className="font-bold text-slate-900 dark:text-white uppercase mr-1">Status:</span>
-                                {result.database_check.note}
-                            </p>
-                        </div>
-                    </div>
-                </div>
+            {/* DB note */}
+            <div className="rounded-xl bg-white/[0.02] border border-white/[0.06] px-4 py-3">
+              <p className="text-[11px] font-medium text-white/25 leading-relaxed">{result.database_check.note}</p>
             </div>
+
           </div>
         )}
       </div>
     </div>
   );
 }
-
