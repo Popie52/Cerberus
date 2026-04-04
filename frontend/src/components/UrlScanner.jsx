@@ -14,7 +14,7 @@ export default function UrlScanner() {
     setResult(null);
 
     try {
-      const response = await fetch('http://localhost:8000/api/url/scan', {
+      const response = await fetch('https://cerberus-v5b5.onrender.com/api/url/scan', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
