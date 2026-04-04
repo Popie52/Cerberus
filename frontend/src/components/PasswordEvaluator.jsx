@@ -100,7 +100,7 @@ export default function PasswordEvaluator() {
       const prefix = sha1Hash.substring(0, 5);
       const suffix = sha1Hash.substring(5);
 
-      const response = await fetch(`http://localhost:8000/api/password/breach-check/${prefix}`);
+      const response = await fetch(`https://cerberus-v5b5.onrender.com/api/password/breach-check/${prefix}`);
       if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
       
       const data = await response.json();
