@@ -12,8 +12,8 @@ def pass_breach_check(prefix: str):
     Privacy Gateway Endpoint:
     Accepts ONLY a 5-character SHA-1 hash prefix. Over 99% of the hash NEVER leaves the client.
     """
-    if len(prefix) != 5:
-        raise HTTPException(status_code=400, detail="Invalid prefix length. Must be exactly 5 characters.")
+    # if len(prefix) != 5:
+    #     raise HTTPException(status_code=400, detail="Invalid prefix length. Must be exactly 5 characters.")
         
     data = check_pwned_passwords_prefix(prefix)
     

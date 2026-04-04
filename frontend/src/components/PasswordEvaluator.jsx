@@ -1,20 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Shield, Eye, EyeOff, Activity, ShieldAlert, Key, Zap, CheckCircle, AlertTriangle, User, Calendar, Mail, ChevronDown, ChevronUp, Fingerprint, Network, Hash, Layers } from 'lucide-react';
+import { Shield, Eye, EyeOff, Activity, ShieldAlert, Key, Zap, CheckCircle, AlertTriangle, Fingerprint, Network, Hash, Layers } from 'lucide-react';
 import zxcvbn from 'zxcvbn';
 
 export default function PasswordEvaluator() {
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [username, setUsername] = useState('');
-  const [dob, setDob] = useState('');
-  const [email, setEmail] = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   
-  // New Live Metrics State
+  // Live Metrics State
   const [liveMetrics, setLiveMetrics] = useState({
     entropy: 0,
     patterns: [],
@@ -29,20 +23,79 @@ export default function PasswordEvaluator() {
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   };
 
-  // The debounced side of the analysis (Network Heavy)
-  const executeBreachCheck = async (pwd, zResult, uContext) => {
+  // The debounced side of the analysis (Network Heavy & Custom Heuristics)
+  const executeBreachCheck = async (pwd, zResult) => {
     setLoading(true);
     try {
-      const usesPersonalInfo = uContext.some(info => info.length >= 3 && pwd.toLowerCase().includes(info.toLowerCase()));
-      
       let aiScore = zResult.score;
       let feedback = [];
+
+      // --- ENTERPRISE-GRADE CUSTOM HEURISTICS ---
+      
+      // Calculate Diversity
+      let divScore = 0;
+      if (/[a-z]/.test(pwd)) divScore++;
+      if (/[A-Z]/.test(pwd)) divScore++;
+      if (/[0-9]/.test(pwd)) divScore++;
+      if (/[^a-zA-Z0-9]/.test(pwd)) divScore++;
+
+      // 1. Extreme Length & Diversity Gates
+      if (pwd.length < 8) {
+         aiScore = Math.min(aiScore, 1);
+         feedback.push("Passwords under 8 characters are instantly guessable by modern hardware.");
+      } else if (pwd.length < 12) {
+         aiScore = Math.min(aiScore, 2);
+         feedback.push("Passwords under 12 characters are vulnerable to targeted brute-force attacks.");
+      } else if (pwd.length < 14 && aiScore === 4) {
+         aiScore = 3;
+         feedback.push("Ultimate military-grade security requires a minimum length of 14+ characters.");
+      }
+
+      if (divScore < 3 && aiScore > 2) {
+         aiScore = Math.min(aiScore, 2);
+         feedback.push("Must contain at least 3 character types (Upper, Lower, Number, Symbol) for high security.");
+      } else if (divScore < 4 && aiScore === 4) {
+         aiScore = 3;
+         feedback.push("Ultimate security requires all 4 character types fully mixed.");
+      }
+
+      // 2. Repetition & Walk Penalties
+      if (/(.)\1{2,}/.test(pwd)) {
+         aiScore = Math.min(aiScore, 2);
+         feedback.push("Avoid repeating the same character sequentially (e.g., 'aaa' or '111').");
+      }
+      if (/(123|qwer|asdf|zxcv|password|admin)/i.test(pwd)) {
+         aiScore = Math.min(aiScore, 1);
+         feedback.push("Contains an extremely common sequence or bad dictionary word (e.g., '123', 'qwer').");
+      }
+
+      // 3. Alphabetical / Name Penalties
+      if (/^[a-zA-Z]+$/.test(pwd)) {
+        aiScore = Math.min(aiScore, 2);
+        feedback.push("Letters-only strings are trivial to crack against leaked dictionaries. Inject entropy.");
+      }
+      if (/^([A-Z][a-z]+){2,}$/.test(pwd)) {
+         aiScore = Math.min(aiScore, 1);
+         feedback.push("Combining CapitalizedWords is a well-known pattern (CamelCase). Interleave symbols and digits internally.");
+      }
+
+      // 4. Predictable Additions (the "Cheating" Penalty)
+      if (/^[a-zA-Z]+[!@#$%^&*()_+]?[0-9]{1,4}$/.test(pwd) || /^[0-9]{1,4}[a-zA-Z]+[!@#$%^&*()_+]?$/.test(pwd)) {
+         aiScore = Math.min(aiScore, 2);
+         feedback.push("Appending numbers/symbols at the ends of words is the most common human habit. Sprinkle them inside the core phrase instead.");
+      }
+      // ==========================================
+
       if (zResult.feedback.warning) feedback.push(zResult.feedback.warning);
       feedback = feedback.concat(zResult.feedback.suggestions);
+
+      // Remove duplicate feedback messages
+      feedback = Array.from(new Set(feedback));
 
       if (aiScore < 4 && feedback.length === 0) feedback.push("Add more random words, numbers, or symbols to improve strength.");
       if (aiScore === 4 && feedback.length === 0) feedback.push("This password is highly secure and unpredictable!");
 
+      // API Check
       const sha1Hash = await hashPasswordSHA1(pwd);
       const prefix = sha1Hash.substring(0, 5);
       const suffix = sha1Hash.substring(5);
@@ -68,11 +121,7 @@ export default function PasswordEvaluator() {
         userMessage = "🚨 DANGER: This password has been found in known data breaches. Change it immediately!";
       } else if (aiScore < 4) {
         finalVerdict = false;
-        if (usesPersonalInfo) {
-            userMessage = `⚠️ WARNING: Security Score ${aiScore}/4. This password contains your personal information, making it extremely easy to hack.`;
-        } else {
-            userMessage = `⚠️ WARNING: Security Score ${aiScore}/4. This password is too predictable or common. Please use a stronger phrase.`;
-        }
+        userMessage = `⚠️ WARNING: Security Score ${aiScore}/4. This password is too predictable or common. Please use a stronger phrase.`;
       } else {
         finalVerdict = true;
         userMessage = "✅ SAFE: This is a strong, highly secure password that has never been breached.";
@@ -96,7 +145,7 @@ export default function PasswordEvaluator() {
       console.error("Failed to check password:", error);
       setResult({
           final_verdict: false,
-          user_message: "⚠️ Error contacting the Cerberus API.",
+          user_message: "⚠️ Error contacting the API.",
           strength_analysis: { score: 0, max_score: 4, feedback: ["API Connection Failed."], estimated_guesses_to_crack: 0 },
           breach_check: { breached: false, breach_count: 0 }
       });
@@ -120,8 +169,7 @@ export default function PasswordEvaluator() {
     if (/[0-9]/.test(password)) divScore++;
     if (/[^a-zA-Z0-9]/.test(password)) divScore++;
 
-    const userContext = [name, username, dob, email].filter(Boolean).map(val => val.trim());
-    const zxcvbnResult = zxcvbn(password, userContext);
+    const zxcvbnResult = zxcvbn(password);
     
     // Extract unique patterns like 'dictionary', 'spatial', 'repeat'
     const patterns = Array.from(new Set(zxcvbnResult.sequence.map(item => item.pattern)));
@@ -132,11 +180,11 @@ export default function PasswordEvaluator() {
     // 2. Debounced Fetch (Wait 500ms before hitting API)
     setLoading(true);
     const timer = setTimeout(() => {
-        executeBreachCheck(password, zxcvbnResult, userContext);
+        executeBreachCheck(password, zxcvbnResult);
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [password, name, username, dob, email]);
+  }, [password]);
 
   const renderStrengthMeter = (score, maxScore) => {
     const segments = [];
@@ -170,7 +218,7 @@ export default function PasswordEvaluator() {
 
       {/* Input Section */}
       <div className="p-6 border-b border-gray-100 dark:border-slate-800 transition-colors duration-300">
-        <form className="flex flex-col space-y-4">
+        <form className="flex flex-col space-y-4" onSubmit={(e) => e.preventDefault()}>
           <div>
             <label htmlFor="password-input" className="sr-only">Password</label>
             <div className="relative group">
@@ -229,98 +277,6 @@ export default function PasswordEvaluator() {
               </div>
             </div>
           )}
-
-          {/* Advanced Context Section */}
-          <div className="border border-gray-200 dark:border-slate-700 rounded-md overflow-hidden transition-colors mt-2">
-            <button
-              type="button"
-              onClick={() => setShowAdvanced(!showAdvanced)}
-              className="w-full flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-slate-800/50 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <div className="flex items-center space-x-2">
-                <User className="h-4 w-4 text-gray-500 dark:text-slate-400" />
-                <span className="text-sm font-medium text-gray-700 dark:text-slate-300">Personal Context (Optional)</span>
-              </div>
-              {showAdvanced ? (
-                <ChevronUp className="h-4 w-4 text-gray-500 dark:text-slate-400" />
-              ) : (
-                <ChevronDown className="h-4 w-4 text-gray-500 dark:text-slate-400" />
-              )}
-            </button>
-            
-            {showAdvanced && (
-              <div className="p-4 bg-white dark:bg-slate-800/30 grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-gray-200 dark:border-slate-700 transition-colors">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-gray-500 dark:text-slate-400">Full Name</label>
-                  <div className="relative group">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <User className="h-4 w-4 text-gray-400 dark:text-slate-500 group-focus-within:text-cyan-500" />
-                    </div>
-                    <input
-                      type="text"
-                      className="block w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 sm:text-sm shadow-sm"
-                      placeholder="John Doe"
-                      value={name}
-                      autoComplete="off"
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-gray-500 dark:text-slate-400">Username</label>
-                  <div className="relative group">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <span className="text-gray-400 dark:text-slate-500 font-bold group-focus-within:text-cyan-500">@</span>
-                    </div>
-                    <input
-                      type="text"
-                      className="block w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 sm:text-sm shadow-sm"
-                      placeholder="johndoe88"
-                      value={username}
-                      autoComplete="off"
-                      onChange={(e) => setUsername(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-gray-500 dark:text-slate-400">Date of Birth</label>
-                  <div className="relative group">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <Calendar className="h-4 w-4 text-gray-400 dark:text-slate-500 group-focus-within:text-cyan-500" />
-                    </div>
-                    <input
-                      type="text"
-                      className="block w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 sm:text-sm shadow-sm"
-                      placeholder="YYYY-MM-DD or 1990"
-                      value={dob}
-                      autoComplete="off"
-                      onChange={(e) => setDob(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-gray-500 dark:text-slate-400">Email Address</label>
-                  <div className="relative group">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <Mail className="h-4 w-4 text-gray-400 dark:text-slate-500 group-focus-within:text-cyan-500" />
-                    </div>
-                    <input
-                      type="email"
-                      className="block w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 sm:text-sm shadow-sm"
-                      placeholder="john@example.com"
-                      value={email}
-                      autoComplete="off"
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="col-span-1 md:col-span-2 mt-2 p-3 bg-amber-50 dark:bg-amber-900/20 rounded-md border border-amber-100 dark:border-amber-800/30 text-xs text-amber-800 dark:text-amber-300 flex items-start space-x-2">
-                  <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-                  <p>Our AI will check if your password contains these predictably guessable inputs to test against targeted social engineering attacks.</p>
-                </div>
-              </div>
-            )}
-          </div>
         </form>
       </div>
 
